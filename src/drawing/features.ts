@@ -66,6 +66,8 @@ export interface EndLoop {
   readonly stemStraightness: number;
   /** Length of the stem in canvas units. */
   readonly stemLength: number;
+  /** Arc-length fraction (0 … 1) where the stem meets the loop. */
+  readonly junction: number;
 }
 
 export interface StrokeFeatures {
@@ -88,6 +90,8 @@ export interface StrokeFeatures {
   /** Fuzzy closedness 0..1. */
   readonly closedness: number;
   readonly isClosed: boolean;
+  /** Arc-length span of the closed loop, overshoot trimmed (meaningful when closed). */
+  readonly closedSpan: Loop;
 
   readonly cornerCount: number;
   readonly corners: readonly Corner[];
@@ -156,7 +160,7 @@ export function extractFeatures(input: Polyline): StrokeFeatures {
   const closureRatio = Math.max(closureGap / length, (0.7 * closureGap) / Math.max(diagonal, 1));
   // Candidate loop with overshoot trimmed. Its winding number tells a single
   // loop (1) from a spiral (2+) or a zigzag / "C" (0).
-  const candidate = trimToLoop(pts, closure);
+  const { loop: candidate, span: loopSpan } = trimToLoop(pts, closure);
   const loopTurns = Math.abs(sumOf(turningAngles(candidate, 1, true))) / TAU;
   const oneTurn = ramp(loopTurns, 0.5, 0.7) * (1 - ramp(loopTurns, 1.4, 1.6));
   const closedness = (closure.gap === 0 ? 1 : 1 - ramp(closureRatio, 0.1, 0.22)) * oneTurn;
@@ -209,6 +213,7 @@ export function extractFeatures(input: Polyline): StrokeFeatures {
     closureRatio,
     closedness,
     isClosed,
+    closedSpan: loopSpan,
     cornerCount: corners.length,
     corners,
     alternatingCorners: countAlternations(corners),
@@ -418,8 +423,11 @@ function findClosure(pts: Polyline, intersections: ReadonlyArray<[number, number
   return best;
 }
 
-/** Resampled loop portion of a closed stroke, with overshoot trimmed and the duplicate seam point removed. */
-function trimToLoop(pts: Polyline, closure: Closure): Point[] {
+/**
+ * Resampled loop portion of a closed stroke, with overshoot trimmed and the
+ * duplicate seam point removed, plus where that loop lies along the stroke.
+ */
+function trimToLoop(pts: Polyline, closure: Closure): { loop: Point[]; span: Loop } {
   let { from, to } = closure;
   if (closure.gap > 0) {
     // Ends meet without crossing: cut at the closest head/tail pair so a small
@@ -441,7 +449,8 @@ function trimToLoop(pts: Polyline, closure: Closure): Point[] {
   const loop = resampleCount(pts.slice(from, to + 1), FEATURE_SAMPLES);
   const spacing = pathLength(loop) / Math.max(1, loop.length - 1);
   if (loop.length > 3 && dist(loop[0]!, loop[loop.length - 1]!) < spacing * 0.75) loop.pop();
-  return loop;
+  const last = Math.max(1, pts.length - 1);
+  return { loop, span: { start: from / last, end: to / last } };
 }
 
 /** Pairs (i, j) of segment indices that cross, ignoring neighbouring segments. */
@@ -494,7 +503,8 @@ function findEndLoop(pts: Polyline, intersections: ReadonlyArray<[number, number
     const stemStraightness = stemLength > 0 ? dist(stem[0]!, stem[stem.length - 1]!) / stemLength : 0;
     if (!best || stemStraightness * (1 - Math.abs(loopFraction - 0.5)) >
       best.stemStraightness * (1 - Math.abs(best.loopFraction - 0.5))) {
-      best = { at: c.at, loopFraction, stemStraightness, stemLength };
+      const junction = (c.at === 'end' ? c.from : c.to) / (n - 1);
+      best = { at: c.at, loopFraction, stemStraightness, stemLength, junction };
     }
   }
   return best;
@@ -539,6 +549,7 @@ function degenerateFeatures(points: Polyline): StrokeFeatures {
     closureRatio: 1,
     closedness: 0,
     isClosed: false,
+    closedSpan: { start: 0, end: 1 },
     cornerCount: 0,
     corners: [],
     alternatingCorners: 0,

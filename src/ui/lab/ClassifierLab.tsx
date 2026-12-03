@@ -9,11 +9,11 @@ import type { Classification } from '../../drawing/classifier';
 import { createRng, synthesize, SYNTH_SHAPES } from '../../drawing/synth';
 import { defaultClassifier } from '../../drawing/templates';
 import { ARCHETYPE_INFO } from '../../config/archetypes';
-import { DrawingPad, type PadChange } from './DrawingPad';
+import { DrawingPad, type PadChange } from '../pad/DrawingPad';
 import { FeatureTable } from './FeatureTable';
 import { FixtureRecorder } from './FixtureRecorder';
 import { ResultPanel } from './ResultPanel';
-import type { OverlayOptions } from './renderPad';
+import type { OverlayOptions } from '../pad/renderPad';
 
 const OVERLAY_LABELS: Record<keyof OverlayOptions, string> = {
   raw: 'Raw samples',
